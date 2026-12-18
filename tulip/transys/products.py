@@ -142,8 +142,6 @@ class OnTheFlyProductAutomaton(
             next_sqs.update(new_sqs)
             self.accepting.update(
                 new_accepting)
-        # new_sqs = {x for x in next_sqs if x not in self}
-        _logger.debug(f'next product states: {next_sqs}')
         _logger.debug(f'new unvisited product states: {next_sqs}')
         return next_sqs
 
