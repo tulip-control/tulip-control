@@ -1,5 +1,8 @@
 """Tests for transys.transys (part of transys subpackage)"""
 import logging
+
+import pytest
+
 logging.basicConfig(level=logging.WARNING)
 _logger = logging.getLogger(__name__)
 logging.getLogger('tulip.transys.products').setLevel(logging.DEBUG)
@@ -98,6 +101,85 @@ def on_the_fly_test():
     prodba.add_all_states()
     check_prodba(prodba)
     prodba.save('prodba_full.pdf')
+
+
+@pytest.mark.parametrize(
+    'successors',
+    [
+        ({1, 2}, {1}, {2}),
+        ({1, 2}, {3}, {4}, {3}, {4}),
+    ],
+    ids=['branch-self-loops', 'branch-descendants'])
+def test_on_the_fly_expands_all_branches(successors):
+    """Keep every reachable state and transition in a branching graph."""
+    product = _make_on_the_fly_graph_product(successors)
+    product.add_all_states()
+    expected_states = {(state, 'q') for state in range(len(successors))}
+    expected_edges = {
+        ((source, 'q'), (target, 'q'))
+        for source, targets in enumerate(successors)
+        for target in targets
+    }
+    actual_edges = {
+        (source, target)
+        for source, target, _ in product.transitions.find()
+    }
+    assert set(product.states) == expected_states
+    assert actual_edges == expected_edges
+
+
+def test_on_the_fly_returns_all_new_successors():
+    """Return every new successor, and no states on a repeated call."""
+    product = _make_on_the_fly_graph_product(({1, 2}, {1}, {2}))
+    assert product.add_successors(0, 'q') == {(1, 'q'), (2, 'q')}
+    assert product.add_successors(0, 'q') == set()
+
+
+def test_on_the_fly_without_ts_successors():
+    """Return no successors when the TS state has no outgoing edges."""
+    product = _make_on_the_fly_graph_product((set(),))
+    assert product.add_successors(0, 'q') == set()
+    product.add_all_states()
+    assert set(product.states) == {(0, 'q')}
+    assert product.transitions.find() == []
+
+
+def test_on_the_fly_without_enabled_ba_transitions():
+    """Return no successors when the BA blocks the outgoing TS edge."""
+    ts = trs.FTS()
+    ts.states.add(0, ap=set())
+    ts.states.initial.add(0)
+    ts.transitions.add(0, 0)
+
+    ba = trs.BA()
+    ba.states.add_from(['q0', 'q1'])
+    ba.states.initial.add('q0')
+    ba.accepting.add('q1')
+    ba.transitions.add('q0', 'q1', letter=set())
+
+    product = trs.OnTheFlyProductAutomaton(ba, ts)
+    assert product.add_successors(0, 'q1') == set()
+    product.add_all_states()
+    assert set(product.states) == {(0, 'q1')}
+    assert product.transitions.find() == []
+
+
+def _make_on_the_fly_graph_product(successors):
+    """Create a product with a one-state BA that reads every TS label."""
+    ts = trs.FTS()
+    for state in range(len(successors)):
+        ts.states.add(state, ap=set())
+    ts.states.initial.add(0)
+    for source, targets in enumerate(successors):
+        for target in sorted(targets):
+            ts.transitions.add(source, target)
+
+    ba = trs.BA()
+    ba.states.add('q')
+    ba.states.initial.add('q')
+    ba.accepting.add('q')
+    ba.transitions.add('q', 'q', letter=set())
+    return trs.OnTheFlyProductAutomaton(ba, ts)
 
 
 def _make_ts():
